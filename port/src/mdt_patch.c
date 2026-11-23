@@ -34,6 +34,16 @@ static uint32_t rd32(const unsigned char *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+static int walk(void (*fn)(void *, uint32_t, uint32_t, const unsigned char *, uint32_t), void *ctx);
+
+static void no_op(void *ctx, uint32_t type, uint32_t field, const unsigned char *data, uint32_t size) {
+    (void)ctx;
+    (void)type;
+    (void)field;
+    (void)data;
+    (void)size;
+}
+
 static void load(int file) {
     char path[64];
     FILE *f;
@@ -64,6 +74,14 @@ static void load(int file) {
         }
     }
     fclose(f);
+    /* The whole file checked before any of it is used: a cut-off file
+       (mods.py stopped, or edited by hand) would otherwise be applied up
+       to the bad op, past a buffer made no larger for it */
+    if (patch != NULL && !walk(no_op, NULL)) {
+        free(patch);
+        patch = NULL;
+        patch_len = 0;
+    }
     if (patch == NULL) {
         grx_log("mdt: %s isn't a map patch, left out", path);
     }
@@ -114,13 +132,13 @@ uint32_t grx_mdt_extra(int file) {
 
 typedef struct {
     unsigned char *data;
-    uint32_t end;
+    uint32_t size, end;
 } Apply;
 
 static void apply(void *ctx, uint32_t type, uint32_t field, const unsigned char *src, uint32_t size) {
     Apply *a = ctx;
-    if (field + 4 > 0x200) {
-        return; /* header words only */
+    if (field > 0x200 - 4 || field > a->size - 4) {
+        return; /* header words only, inside the map */
     }
     if (type == 0 && size == 4) {
         memcpy(a->data + field, src, 4);
@@ -138,7 +156,11 @@ void grx_mdt_patch(int file, unsigned char *data, uint32_t size) {
     if (patch == NULL) {
         return;
     }
+    if (size < 4) {
+        return;
+    }
     a.data = data;
+    a.size = size;
     a.end = size;
     if (walk(apply, &a)) {
         grx_log("mdt: map %04X patched (mods/mdt), %u bytes added", file & 0xFFFF, a.end - size);

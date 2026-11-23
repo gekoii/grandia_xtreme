@@ -48,3 +48,10 @@ port/deps/
 # Texture packs (copyrighted, large): see README
 textures/*
 !textures/README.md
+
+# Mods built from the disc by port/tools/mods.py: the map patches hold the
+# game's own data (entrances, scripts, messages)
+/mods/
+*.mdp
+# F8's location records (port/src/spots.c)
+/spots.txt

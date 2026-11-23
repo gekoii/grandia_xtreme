@@ -74,6 +74,9 @@ void grx_input_capture(int kind);
 int grx_input_captured(void);
 /* 1 while the Configurations page waits for a key (Esc cancels it) */
 int grx_input_capturing(void);
+/* Any thread: the game sees nothing pressed until everything is let go
+   (the port menu closing, so the press that closed it isn't the game's) */
+void grx_input_wait_release(void);
 
 /* Puts game button b on `code`; a button that was on it gets b's old
    input, so every button keeps one. Saves grandia.ini. */

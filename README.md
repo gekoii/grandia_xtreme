@@ -144,8 +144,9 @@ own.)
 | `iso/BATTLE.BIN` | 496,464 | `bff65a26ebbe7adab74340a4fcb08f3cb196c65a` |
 | `iso/VIEWER.BIN` | 57,156 | `ac36fdc130674229a2a27665cbcfc46e40713e98` |
 
-`iso/`, `disc/`, disc images, `port/deps/`, `play.cmd` and everything the
-build makes are in `.gitignore`.
+`iso/`, `disc/`, disc images, `port/deps/`, `play.cmd`, texture packs
+(`textures/`), the mods built from your disc (`mods/`), `spots.txt` and
+everything the build makes are in `.gitignore`.
 
 #### 2. The decompilation's build
 

@@ -88,6 +88,10 @@ void grx_menu_toggle(void) {
     SDL_SetAtomicInt(&cursor, 0);
     SDL_SetAtomicInt(&top, 0);
     SDL_SetAtomicInt(&waiting, 0);
+    if (!o) {
+        /* The press that closed it (Circle, Enter on Close) isn't the game's */
+        grx_input_wait_release();
+    }
     SDL_SetAtomicInt(&open_, o);
     SDL_AddAtomicInt(&version, 1);
     grx_log("menu: %s", o ? "open (the game waits)" : "closed");

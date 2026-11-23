@@ -279,8 +279,13 @@ static s32 ListCapture(s32 n) {
         }
         fldMenuOptions.state = 2;
     } else if (got >= 0) {
-        grx_input_set(list_kind, list_cursor, got);
-        SndSePlay(0x7D2, 0, 0, 0x1E, 0);
+        /* A game button: not on a port action's input (as the Esc menu) */
+        if (list_kind == GRX_IN_KEY ? grx_input_key_ok(got) : grx_input_pad_ok(got)) {
+            grx_input_set(list_kind, list_cursor, got);
+            SndSePlay(0x7D2, 0, 0, 0x1E, 0);
+        } else {
+            SndSePlay(0x7D3, 0, 0, 0x1E, 0);
+        }
         fldMenuOptions.state = 2;
     }
     return 3;

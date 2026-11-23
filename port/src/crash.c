@@ -10,6 +10,7 @@
 #include "grx_platform.h"
 #include "grx_mips.h"
 #include "grx_debug.h"
+#include "grx_menu.h"
 
 extern char __ImageBase;
 uint64_t grx_frame_count(void);
@@ -223,8 +224,9 @@ static DWORD WINAPI watchdog(LPVOID arg) {
         uint64_t now;
         Sleep(1000);
         now = grx_frame_count();
-        /* Frozen by the freeze tool on purpose: not a hang */
-        still = now == last && !grx_dbg_frozen() ? still + 1 : 0;
+        /* Frozen by the freeze tool, or waiting on the port's menu, on
+           purpose: not a hang */
+        still = now == last && !grx_dbg_frozen() && !grx_menu_open() ? still + 1 : 0;
         last = now;
         if (still >= watch_seconds && !InterlockedExchange(&reporting, 1)) {
             CONTEXT c __attribute__((aligned(16))); /* x86-64's GetThreadContext needs it */

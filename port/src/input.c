@@ -63,6 +63,8 @@ static int act_map[2][GRX_ACT_COUNT];
    press, 3 done (until everything is let go) */
 static int cap_state, cap_kind, cap_result = -1;
 static Uint64 cap_start;
+/* grx_input_wait_release: set by any thread, cleared by the pads' */
+static SDL_AtomicInt release_wait;
 
 static int get_default(int kind, int b) {
     if (kind == GRX_IN_KEY) {
@@ -450,6 +452,10 @@ int grx_input_captured(void) {
     return cap_result;
 }
 
+void grx_input_wait_release(void) {
+    SDL_SetAtomicInt(&release_wait, 1);
+}
+
 /* The debug kit's keys (build.py --debug) */
 static int grx_debug_key(int key) {
 #ifdef GRX_DEBUG_KIT
@@ -484,6 +490,12 @@ static int reserved_key(int key) {
 }
 
 int grx_input_poll(int key, int pad, int any, int escape) {
+    if (SDL_GetAtomicInt(&release_wait)) {
+        if (any) {
+            return 1;
+        }
+        SDL_SetAtomicInt(&release_wait, 0);
+    }
     switch (cap_state) {
     case 1:
         if (!any) {
