@@ -426,14 +426,15 @@ to those functions.
 
 ## The port's libraries
 
-The repository holds none of these; `build.cmd` downloads the first two
-into `port/deps/`, where each keeps its own license files.
+`build.cmd` downloads the first two into `port/deps/`, where each keeps
+its own license files; xxHash is in the repository, with its license.
 
 | Library | Used for | License |
 | --- | --- | --- |
 | [SDL3](https://github.com/libsdl-org/SDL) 3.4.18 | windows, OpenGL, audio, gamepads; `SDL3.dll` is copied next to `grandia.exe` | zlib |
 | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 20261020 | the compiler and linker; `grandia.exe` links its runtime (mingw-w64, LLVM's compiler-rt) | Apache 2.0 with LLVM exceptions; mingw-w64's own (ZPL, public domain, and others) |
 | Python 3 | `build.cmd` and the build scripts | PSF |
+| [xxHash](https://github.com/Cyan4973/xxHash) 0.8.3 (`port/third_party/xxhash/`) | the names of PCSX2 texture replacement packs (XXH3) | BSD 2-Clause |
 
 The decompilation's tools (splat, m2c, decomp-permuter, the EE GCC builds
 `tools/get_compilers.sh` fetches) are used only to build and check the
