@@ -419,6 +419,10 @@ Sony's libmpeg decoder runs on the IPU and is Sony's own code; it follows
 `recon.c` and `motion.c` directly), so how much of the MSSG notice applies
 is a judgement call: keep the notice with those 61 files.
 
+## xxHash
+
+`port/third_party/xxhash/` is xxHash v0.8.3 by Yann Collet (BSD 2-Clause,
+license in the folder's header), used for PCSX2's texture replacement names.
 The port's own MPEG-2 decoder, `port/src/movie/mpeg2.c`, was written from
 ISO/IEC 13818-2, but its IDCT (`idct_row`, `idct_col`, `idct`) is
 `mpeg2decode`'s integer Chen-Wang IDCT (`idct.c`): the notice above applies
