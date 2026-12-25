@@ -336,9 +336,13 @@ uint32_t grx_mips_area_gen(uint32_t ee) {
     return areas[(ee - GRX_MIPS_WIN_EE) >> 15].gen;
 }
 
-/* Where an area's code ends: the last `jr $ra` (and its delay slot)
-   before the first "save" string, which starts the program's .rodata
-   (tools/abi_scan.py) */
+/* Where an area's code ends: the last function end before the first "save"
+   string, which starts the program's .rodata (tools/abi_scan.py). A
+   function ends with `jr $ra` or with a tail call, `j` to a function of the
+   ABI, then the delay slot. The last function of some programs has only the
+   tail call, and they hand its address to the game as a callback
+   (BtlCharDef.setState): outside the code it would get no thunk, and the
+   game would jump into MIPS code. */
 static uint32_t find_code_end(const uint8_t *p, uint32_t size) {
     uint32_t limit = size, a, end = 0;
     for (a = 0; a + 5 <= size; a++) {
@@ -347,28 +351,12 @@ static uint32_t find_code_end(const uint8_t *p, uint32_t size) {
             break;
         }
     }
-    for (a = 0; a + 4 <= limit; a += 4) {
+    for (a = 0; a + 8 <= limit; a += 4) {
         uint32_t w;
         memcpy(&w, p + a, 4);
-        if (w == 0x03E00008u) {
+        if (w == 0x03E00008u || ((w >> 26) == 2 && func_at_ee((w & 0x03FFFFFFu) << 2) >= 0)) {
             end = a + 8;
         }
-    }
-    /* Functions after the last `jr $ra` that are only a tail call into
-       the game (`j` to an address in 0x00400000-0x00760000, then its delay
-       slot) are code too: the small GBX programs hand such a function's
-       address to BATTLE as a callback (BtlCharDef.setState) */
-    for (;;) {
-        uint32_t w, target;
-        if (end + 8 > limit) {
-            break;
-        }
-        memcpy(&w, p + end, 4);
-        target = (w & 0x03FFFFFFu) << 2;
-        if ((w >> 26) != 2 || target < GRX_MIPS_EE_LOW || target >= GRX_MIPS_EE_HIGH) {
-            break;
-        }
-        end += 8;
     }
     return end;
 }
