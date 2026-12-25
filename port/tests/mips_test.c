@@ -6,6 +6,8 @@
  *       port/src/mips/thunks.c port/src/mips/builtins.c port/src/mips/disasm.c \
  *       port/src/mips/abi_gen.c port/src/ee.c -Wl,--image-base=0x04000000 \
  *       -Wl,--disable-dynamicbase -o mips_test.exe
+ *   On Linux: clang -fno-pic -no-pie -fuse-ld=lld ... -lm, without -target,
+ *   -mfpmath and --disable-dynamicbase.
  *   mips_test [iso dir] [call log]      (default: iso, no log; e.g.
  *                                        build/port/mips_calls.txt)
  *
@@ -40,6 +42,7 @@
 #include <string.h>
 #include "grx_ee.h"
 #include "grx_mips.h"
+#include "grx_state_parts.h"
 
 /* ------------------------------------------------------------------ platform */
 
@@ -70,6 +73,20 @@ void grx_log(const char *fmt, ...) {
     if (!quiet_logs || strstr(last_log, "as a pointer") || strstr(last_log, "native function")) {
         fprintf(stderr, "log: %s\n", last_log);
     }
+}
+
+/* What ee.c and the save states' parts refer to, unused here */
+int grx_gs_crt_interlace, grx_gs_crt_mode, grx_gs_crt_ffmode;
+
+void grx_state_io(GrxState *s, void *p, size_t n) {
+    (void)s;
+    (void)p;
+    (void)n;
+}
+
+int grx_state_loading(const GrxState *s) {
+    (void)s;
+    return 0;
 }
 
 static int failures;
@@ -352,6 +369,7 @@ enum { ZERO, AT, V0, V1, A0, A1, A2, A3, T0, T1, T2, T3, T4, T5, T6, T7, S0, S1,
 #define BEQL(rs, rt, off) I_(0x14, rs, rt, off)
 #define JR(rs) R_(rs, 0, 0, 0, 0x08)
 #define JALR(rd, rs) R_(rs, 0, rd, 0, 0x09)
+#define J(t) ((uint32_t)2 << 26 | (((t) >> 2) & 0x03FFFFFF))
 #define JAL(t) ((uint32_t)3 << 26 | (((t) >> 2) & 0x03FFFFFF))
 #define ADDU(rd, rs, rt) R_(rs, rt, rd, 0, 0x21)
 #define DADDU(rd, rs, rt) R_(rs, rt, rd, 0, 0x2D)
@@ -464,6 +482,15 @@ static void unit_tests(void) {
       uint32_t w[] = {ADDIU(SP, SP, -16), SW(RA, 0, SP), LUI(T0, LUI_HI(die)), ADDIU(T0, T0, LO(die)),
                       SW(T0, 8, A0), LW(T1, 8, A0), JALR(RA, T1), NOP, LW(RA, 0, SP), JR(RA), ADDIU(SP, SP, 16)};
       put(0x680, w, 11); }
+    /* +0x6C0: *a0 = the address +0x700 */
+    { uint32_t w[] = {LUI(T0, LUI_HI(base + 0x700)), ADDIU(T0, T0, LO(base + 0x700)), SW(T0, 0, A0), JR(RA), NOP};
+      put(0x6C0, w, 5); }
+    /* +0x700: the last function, with a body and no jr $ra: a tail call of
+       BtlUnitStateSetHandler(a0 + 1) */
+    { uint32_t w[] = {ADDIU(A1, A0, 1), NOP, J(abi_func("BtlUnitStateSetHandler")), ADDIU(A0, A1, 0)};
+      put(0x700, w, 4); }
+    /* the constants before "save" aren't code: a j to no ABI function */
+    { uint32_t w[] = {J(abi_func("BtlUnitStateSetHandler") + 4), NOP}; put(0x720, w, 2); }
     memcpy(code_at(0x1000), "save", 5);
     *code_at(0x1010) = base + 0x1020;
     *code_at(0x1014) = base + 0x100; /* a code address in the data: left in EE form */
@@ -471,7 +498,7 @@ static void unit_tests(void) {
 
     v = call(0, 41, 0, 0);
     CHECK(v == 42, "entry returned %lld", (long long)v);
-    CHECK(grx_mips_code_end(base) == 0x6AC, "code end 0x%X", grx_mips_code_end(base));
+    CHECK(grx_mips_code_end(base) == 0x710, "code end 0x%X", grx_mips_code_end(base));
     CHECK(*code_at(0x1010) == (uint32_t)(uintptr_t)window + (base - GRX_MIPS_WIN_EE) + 0x1020,
           "data pointer not in host form at entry: %08X", *code_at(0x1010));
     CHECK(*code_at(0x1014) == base + 0x100, "code pointer in the data changed: %08X", *code_at(0x1014));
@@ -583,6 +610,19 @@ static void unit_tests(void) {
         CHECK(stored == (uint32_t)(uintptr_t)func_hosts[k], "ABI function stored as %08X", stored);
         CHECK(rec_name && strcmp(rec_name, "BtlUnitStateMgcDie") == 0, "called %s", rec_name ? rec_name : "-");
     }
+    call(0x6C0, (uint32_t)(uintptr_t)scratch, 0, 0);
+    {
+        uint32_t stored;
+        memcpy(&stored, scratch, 4);
+        CHECK(grx_mips_thunk_target((void *)(uintptr_t)stored) == base + 0x700,
+              "a last function that ends with a tail call: its address stored as %08X", stored);
+        rec_name = 0;
+        if (grx_mips_thunk_target((void *)(uintptr_t)stored)) {
+            ((int (*)(int))(uintptr_t)stored)(40);
+        }
+        CHECK(rec_name && strcmp(rec_name, "BtlUnitStateSetHandler") == 0 && rec_i[0] == 41,
+              "its thunk called %s(%u)", rec_name ? rec_name : "-", rec_i[0]);
+    }
     test_hook = 0;
     /* soft-float doubles: dpadd(1.5, 2.25) */
     {
@@ -666,7 +706,11 @@ static void find_programs(void) {
     uint8_t *d;
     FILE *ls;
     /* BTL_DATA/ *.DAT: entry 9 of the pack, at 0x748000 */
+#ifdef _WIN32
     snprintf(path, sizeof(path), "cmd /c dir /b \"%s\\BTL_DATA\\*.DAT\" 2>nul", iso_dir);
+#else
+    snprintf(path, sizeof(path), "ls \"%s/BTL_DATA\" 2>/dev/null | grep '\\.DAT$'", iso_dir);
+#endif
     ls = popen(path, "r");
     if (ls) {
         char name[64];
@@ -741,6 +785,13 @@ static int load(const Program *pr) {
 
 /* ------------------------------------------------------------------ 2. instruction kinds */
 
+static int is_abi_func(uint32_t ee) {
+    int i;
+    for (i = 0; i < grx_mips_abi_nfuncs && grx_mips_abi_funcs[i].addr != ee; i++) {
+    }
+    return i < grx_mips_abi_nfuncs;
+}
+
 /* As the interpreter finds it (cpu.c find_code_end, tools/abi_scan.py) */
 static uint32_t code_end(const uint8_t *p, uint32_t size) {
     uint32_t limit = size, a, end = 0;
@@ -750,10 +801,10 @@ static uint32_t code_end(const uint8_t *p, uint32_t size) {
             break;
         }
     }
-    for (a = 0; a + 4 <= limit; a += 4) {
+    for (a = 0; a + 8 <= limit; a += 4) {
         uint32_t w;
         memcpy(&w, p + a, 4);
-        if (w == 0x03E00008u) {
+        if (w == 0x03E00008u || ((w >> 26) == 2 && is_abi_func((w & 0x03FFFFFFu) << 2))) {
             end = a + 8;
         }
     }
@@ -966,6 +1017,17 @@ static void run_program(int pi) {
     logf_("%s entry %d at %08X:\n", pr->name, pr->entry, pr->base);
     stopped = run1((void *)(uintptr_t)pr->base, (uint32_t)(uintptr_t)obj, 0, "entry");
     scan_hooks(obj, is_magic ? 0xCA0 : 0x8C, "struct");
+    /* The game calls BtlCharDef's functions natively: a program's own must be
+       thunks, not addresses in the window */
+    for (i = 0x08; !is_magic && i <= 0x14; i += 4) {
+        uint32_t fn;
+        memcpy(&fn, obj + i, 4);
+        if (fn - (uint32_t)(uintptr_t)window < sizeof(window)) {
+            failures++;
+            printf("FAIL %s entry %d: BtlCharDef+0x%X is the program's +0x%X, not a thunk\n", pr->name, pr->entry, i,
+                   (fn - (uint32_t)(uintptr_t)window) & 0x7FFF);
+        }
+    }
     /* frames: every hook it has set or handed over, with the struct (magic)
        or its unit (GBX) */
     for (frame = 0; !stopped && frame < 8; frame++) {

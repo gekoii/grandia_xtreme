@@ -18,9 +18,10 @@ What counts as a program and how it is split into code and data:
   SYS/GBX.PAC     a table of 192 offsets; each non-empty entry is one
                   character program (linked at its GBX slot).
   other SYS/*.PAC, SYS/FACE.DAT  data only (checked: no code).
-Inside a program, code runs from the start to the last `jr ra` (+ delay
-slot) before the first "save" string, which, as in the game's own
-binaries, starts .rodata; the rest is data.
+Inside a program, code runs from the start to the last function end before
+the first "save" string, which, as in the game's own binaries, starts
+.rodata; the rest is data. A function ends with `jr ra` or with a tail call
+(`j` to a main or BATTLE function), then the delay slot.
 
 What is collected, per target address in main or BATTLE:
   jal / j    calls and tail calls (the target must be a function start in
@@ -172,12 +173,13 @@ def data_files(iso):
     return out
 
 
-def code_end(p):
+def code_end(p, funcs):
     save = p.find(b"save\0")
     limit = save if save > 0 else len(p)
     end = 0
     for a in range(0, limit - 3, 4):
-        if struct.unpack_from("<I", p, a)[0] == 0x03E00008:
+        w = struct.unpack_from("<I", p, a)[0]
+        if w == 0x03E00008 or (w >> 26 == 2 and (w & 0x03FFFFFF) << 2 in funcs):
             end = a + 8
     return end
 
@@ -225,9 +227,9 @@ def is_branch(w):
     return op in (1, 4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17) or (op in (0x10, 0x11, 0x12) and (w >> 21) & 31 == 8)
 
 
-def scan_program(p, vram_targets, ok_hi):
+def scan_program(p, vram_targets, ok_hi, funcs):
     """Yield (kind, address, offset) for each reference to main/BATTLE in program p."""
-    end = code_end(p)
+    end = code_end(p, funcs)
     words = [struct.unpack_from("<I", p, a)[0] for a in range(0, len(p) - 3, 4)]
     ncode = end // 4
     for i in range(ncode):
@@ -362,7 +364,7 @@ def main():
     odd = collections.Counter()
     progs = programs(args.iso)
     for f, entry, p in progs:
-        for kind, a, off in scan_program(p, named, ok_hi):
+        for kind, a, off in scan_program(p, named, ok_hi, funcs["main"] | funcs["battle"]):
             b = binary_of(a)
             if b is None:
                 continue
